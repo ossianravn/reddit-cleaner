@@ -1,0 +1,40 @@
+# Reddit Cleaner
+
+Reddit Cleaner is a free, open-source Chrome extension for bulk deleting your own Reddit posts and comments. There is no daily quota set by the extension.
+
+## Install
+
+1. [Download the source ZIP](https://github.com/ossianravn/reddit-cleaner/archive/refs/heads/main.zip) and unzip it, or clone this repository.
+2. Open `chrome://extensions` in Chrome and turn on **Developer mode**.
+3. Click **Load unpacked** and select the folder containing `manifest.json`.
+4. Open **Reddit Cleaner** from the Chrome Extensions menu.
+
+## Use
+
+1. Click **Connect to Reddit**. Sign in on Reddit if prompted, then return to the extension and click **Check sign-in**.
+2. Check the displayed username, select **Posts**, **Comments**, or both, and click **Scan profile**.
+3. Review the counts and confirm deletion. Keep the cleaner tab and the Old Reddit tab open. Click **Stop** to stop sending more delete requests.
+
+Deletion is permanent. Reddit controls which items your profile shows and which items have a Delete button. If older items appear after a cleanup, click **Scan again**. If Reddit slows or blocks requests, the cleaner stops when it cannot verify deletion. Wait before trying again.
+
+## How it works
+
+The extension reads your own Old Reddit profile in a dedicated tab. It uses Reddit's built-in Delete and confirmation controls and reloads the listing to see which items disappeared. It checks the signed-in account before each deletion and processes one item at a time.
+
+Reddit Cleaner has no server, telemetry, payment service, or separate login. The plan and progress stay in the cleaner tab's memory and disappear when you close it. The Chrome permission covers `old.reddit.com`, where the cleaner needs to read your profile and use its Delete buttons.
+
+There is no build step. After editing the source, click **Reload** on the extension's card in `chrome://extensions`, then reopen Reddit Cleaner.
+
+## Test
+
+The browser smoke test loads the unpacked extension in a temporary Chromium profile and uses a simulated Reddit listing.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python tests/smoke.py
+```
+
+## License
+
+[MIT](LICENSE)

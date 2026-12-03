@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Reddit Cleaner</title>
+    <link rel="icon" href="icons/32.png">
+    <link rel="stylesheet" href="cleaner.css">
+    <script type="module" src="cleaner.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="masthead">
+        <div class="brand">
+          <img src="icons/48.png" width="32" height="32" alt="">
+          Reddit Cleaner
+        </div>
+        <p id="account" class="account" hidden></p>
+      </header>
+
+      <main>
+        <h1>Clear your Reddit history.</h1>
+        <p class="intro">Bulk delete your posts and comments for free.</p>
+
+        <section id="connect" class="panel" aria-labelledby="connect-title">
+          <h2 id="connect-title" tabindex="-1">Connect to Reddit</h2>
+          <p>Use the account you’re signed in to on Reddit.</p>
+          <p id="connect-message" class="message" role="status" hidden></p>
+          <div class="actions">
+            <button type="button" class="primary" id="connect-button">Connect to Reddit</button>
+            <button type="button" class="secondary" id="sign-in" hidden>Open Reddit sign-in</button>
+          </div>
+        </section>
+
+        <form id="choose" class="panel" hidden>
+          <fieldset>
+            <legend>What do you want to delete?</legend>
+            <label class="choice">
+              <span>Posts</span>
+              <input type="checkbox" name="kind" value="posts" checked>
+            </label>
+            <label class="choice">
+              <span>Comments</span>
+              <input type="checkbox" name="kind" value="comments" checked>
+            </label>
+          </fieldset>
+          <div class="actions">
+            <button type="submit" class="primary" id="scan-button">Scan profile</button>
+            <button type="button" class="text-button" id="reconnect">Reconnect</button>
+          </div>
+        </form>
+
+        <section id="review" class="panel" aria-labelledby="review-title" hidden>
+          <h2 id="review-title" tabindex="-1">Review your cleanup</h2>
+          <dl id="counts" class="counts"></dl>
+          <p id="review-message" class="message" hidden></p>
+          <div class="actions">
+            <button type="button" class="danger" id="review-delete">Delete items…</button>
+            <button type="button" class="secondary" id="back">Change selection</button>
+          </div>
+        </section>
+
+        <section id="activity" class="panel" aria-labelledby="activity-title" hidden>
+          <h2 id="activity-title" tabindex="-1"></h2>
+          <p id="activity-summary" role="status"></p>
+          <progress id="progress" aria-labelledby="activity-title"></progress>
+          <p class="message">Keep this tab and the Old Reddit tab open.</p>
+          <div class="actions">
+            <button type="button" class="secondary" id="stop">Stop</button>
+          </div>
+        </section>
+
+        <section id="result" class="panel" aria-labelledby="result-title" hidden>
+          <h2 id="result-title" tabindex="-1"></h2>
+          <p id="result-summary"></p>
+          <p id="result-message" class="message" hidden></p>
+          <div class="actions">
+            <button type="button" class="primary" id="again">Scan again</button>
+            <button type="button" class="text-button" id="result-back">Change selection</button>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <span>Runs in your browser</span>
+        <a href="https://github.com/ossianravn/reddit-cleaner" target="_blank" rel="noopener noreferrer">Source code <span aria-hidden="true">↗</span></a>
+      </footer>
+    </div>
+
+    <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+      <form method="dialog">
+        <h2 id="confirm-title">Permanently delete these items?</h2>
+        <p id="confirm-detail"></p>
+        <p class="message">Reddit cannot undo this.</p>
+        <div class="actions">
+          <button type="submit" class="secondary" value="cancel" autofocus>Cancel</button>
+          <button type="submit" class="danger" value="delete" id="confirm-delete">Delete items</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

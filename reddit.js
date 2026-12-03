@@ -1,0 +1,254 @@
+const origin = "https://old.reddit.com";
+const profilePath = "/user/me/";
+const loginUrl = "https://www.reddit.com/login/";
+const requestSpacing = 1250;
+
+const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+export class RedditTab {
+  id;
+
+  async connect() {
+    if (this.id !== undefined) {
+      try {
+        await chrome.tabs.get(this.id);
+      } catch {
+        this.id = undefined;
+      }
+    }
+
+    if (this.id === undefined) {
+      const tab = await chrome.tabs.create({ active: false, url: "about:blank" });
+      this.id = tab.id;
+    }
+
+    await this.navigate(() => chrome.tabs.update(this.id, { url: origin + profilePath }));
+    try {
+      const profile = await this.inspect();
+      return profile.account;
+    } catch {
+      return null;
+    }
+  }
+
+  openSignIn() {
+    return chrome.tabs.create({ url: loginUrl });
+  }
+
+  navigate(action) {
+    const tabId = this.id;
+    return new Promise((resolve, reject) => {
+      function finish(error) {
+        clearTimeout(timeout);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        chrome.tabs.onRemoved.removeListener(onRemoved);
+        if (error) reject(error);
+        else resolve();
+      }
+
+      function onUpdated(id, change) {
+        if (id === tabId && change.status === "complete") finish();
+      }
+
+      function onRemoved(id) {
+        if (id === tabId) finish(new Error("The Old Reddit tab was closed. Connect and scan again."));
+      }
+
+      const timeout = setTimeout(() => {
+        finish(new Error("Old Reddit took too long to load. Try again in a moment."));
+      }, 30000);
+
+      chrome.tabs.onUpdated.addListener(onUpdated);
+      chrome.tabs.onRemoved.addListener(onRemoved);
+      action().catch(() => finish(new Error("The Old Reddit tab is unavailable. Connect and scan again.")));
+    });
+  }
+
+  async inspect(expected, account, kind, deleteId) {
+    let response;
+    try {
+      [response] = await chrome.scripting.executeScript({
+        target: { tabId: this.id },
+        func: readProfile,
+        args: [expected ?? null, account ?? null, kind ?? null, deleteId ?? null],
+      });
+    } catch {
+      if (!expected) return { account: null };
+      throw new Error("Old Reddit is unavailable in the connected tab. Check your sign-in and scan again.");
+    }
+    if (!response?.result) throw new Error("Chrome could not read the Old Reddit page.");
+    if (response.result.error) throw new Error(response.result.error);
+    return response.result;
+  }
+
+  async listing(url, account, kind) {
+    // A real navigation runs Reddit's own page scripts and delete controls.
+    await this.navigate(() => chrome.tabs.update(this.id, { url }));
+    return this.inspect(url, account, kind);
+  }
+
+  async reload(url, account, kind) {
+    await this.navigate(() => chrome.tabs.reload(this.id, { bypassCache: true }));
+    return this.inspect(url, account, kind);
+  }
+}
+
+// Chrome serializes this function into the Old Reddit tab. Keep it self-contained.
+function readProfile(expected, account, kind, deleteId) {
+  function username(link) {
+    if (!link) return null;
+    const url = new URL(link.href);
+    if (!["https://old.reddit.com", "https://www.reddit.com", "https://reddit.com"].includes(url.origin)) {
+      return null;
+    }
+    return /^\/(?:user|u)\/([\w-]+)\/?$/i.exec(url.pathname)?.[1] ?? null;
+  }
+
+  function normalizedPath(url) {
+    return url.pathname.toLowerCase().replace(/\/$/, "");
+  }
+
+  const signedIn = username(document.querySelector("#header-bottom-right .user > a"));
+  if (!expected) return { account: signedIn };
+
+  if (signedIn?.toLowerCase() !== account.toLowerCase()) {
+    return { error: "Reddit could not verify the same signed-in account. Reconnect and scan again." };
+  }
+
+  const current = new URL(location.href);
+  const requested = new URL(expected);
+  current.searchParams.sort();
+  requested.searchParams.sort();
+  if (
+    current.origin !== requested.origin ||
+    normalizedPath(current) !== normalizedPath(requested) ||
+    current.search !== requested.search
+  ) {
+    return { error: "The Old Reddit tab moved to a different page. Scan again to continue." };
+  }
+
+  const table = document.querySelector("#siteTable");
+  if (!table) return { error: "Old Reddit did not show a profile listing. Try again in a moment." };
+
+  const fullname = kind === "posts" ? /^t3_[a-z0-9]+$/ : /^t1_[a-z0-9]+$/;
+  const rows = [...table.querySelectorAll(":scope > .thing[data-fullname]")];
+  if (!rows.length && !table.querySelector("#noresults")) {
+    return { error: "Reddit returned a profile layout this version does not recognize." };
+  }
+
+  const items = rows.filter((row) => fullname.test(row.dataset.fullname));
+
+  function ownDeleteControls(row) {
+    const author = row.dataset.author || username(row.querySelector(":scope > .entry .tagline .author"));
+    if (author?.toLowerCase() !== account.toLowerCase()) return null;
+    const form = row.querySelector(":scope > .entry form.del-button");
+    const toggle = form?.querySelector(".option.main.active a.togglebutton");
+    const yes = form?.querySelector(".option.error a.yes");
+    if (!toggle || !yes) return null;
+    return { form, toggle, yes };
+  }
+
+  if (deleteId) {
+    const row = items.find((item) => item.dataset.fullname === deleteId);
+    const controls = row && ownDeleteControls(row);
+    if (!controls) return { error: "An item changed or lost its Delete button. Scan again before continuing." };
+
+    controls.toggle.click();
+    if (!controls.form.querySelector(".option.error.active")?.contains(controls.yes)) {
+      return { error: "Reddit did not open its delete confirmation. The cleanup stopped." };
+    }
+    controls.yes.click();
+    return { requested: true };
+  }
+
+  const nextLink = table.querySelector(".nextprev a[rel~='next']");
+  const next = nextLink ? new URL(nextLink.href) : null;
+  if (next && (next.origin !== current.origin || normalizedPath(next) !== normalizedPath(current))) {
+    return { error: "Reddit returned an unexpected next page. The cleanup stopped." };
+  }
+  if (next) next.hash = "";
+
+  return {
+    items: items.map((item) => ({ id: item.dataset.fullname, deletable: Boolean(ownDeleteControls(item)) })),
+    next: next?.href ?? null,
+  };
+}
+
+export async function scanHistory(reddit, account, kinds, shouldStop, report) {
+  const pages = [];
+  const counts = { posts: 0, comments: 0, unavailable: 0 };
+
+  for (const kind of kinds) {
+    const route = kind === "posts" ? "submitted" : "comments";
+    let url = `${origin}/user/${encodeURIComponent(account)}/${route}/`;
+    const seenPages = new Set();
+    const seenItems = new Set();
+
+    while (url && !shouldStop()) {
+      if (seenPages.has(url)) throw new Error("Reddit repeated a profile page. Scan again to retry.");
+      seenPages.add(url);
+      const listing = await reddit.listing(url, account, kind);
+      const ids = [];
+      for (const item of listing.items) {
+        if (seenItems.has(item.id)) continue;
+        seenItems.add(item.id);
+        if (item.deletable) ids.push(item.id);
+        else counts.unavailable++;
+      }
+      if (ids.length) pages.push({ url, kind, ids });
+      counts[kind] += ids.length;
+      report(counts);
+      url = listing.next;
+      if (url) await delay(requestSpacing);
+    }
+  }
+  return { pages, counts };
+}
+
+export async function deleteHistory(reddit, account, plan, shouldStop, report) {
+  // A listing cursor points to an item on an earlier page. Delete later pages first.
+  for (const { url, kind, ids } of plan.pages.toReversed()) {
+    if (shouldStop()) return;
+    let listing = await reddit.listing(url, account, kind);
+
+    for (let offset = 0; offset < ids.length && !shouldStop(); offset += 5) {
+      const available = new Set(listing.items.filter((item) => item.deletable).map((item) => item.id));
+      const attempted = [];
+      let interrupted;
+
+      for (const id of ids.slice(offset, offset + 5)) {
+        if (shouldStop()) break;
+        if (!available.has(id)) {
+          report({ kind, changed: 1 });
+          continue;
+        }
+        try {
+          await reddit.inspect(url, account, kind, id);
+          attempted.push(id);
+          await delay(requestSpacing);
+        } catch (error) {
+          interrupted = error;
+          break;
+        }
+      }
+
+      if (attempted.length) {
+        listing = await reddit.reload(url, account, kind);
+        let visible = new Set(listing.items.map((item) => item.id));
+        if (attempted.some((id) => visible.has(id))) {
+          await delay(requestSpacing);
+          listing = await reddit.reload(url, account, kind);
+          visible = new Set(listing.items.map((item) => item.id));
+        }
+
+        const remaining = attempted.filter((id) => visible.has(id)).length;
+        report({ kind, deleted: attempted.length - remaining });
+        if (remaining) {
+          throw new Error("Reddit still shows items after the delete request. Wait a moment, then scan again.");
+        }
+      }
+
+      if (interrupted) throw interrupted;
+    }
+  }
+}
