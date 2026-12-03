@@ -40,12 +40,21 @@ document.addEventListener("click", async (event) => {
 
 
 def listing(ids, next_page=""):
+    subreddits = {
+        "t3_new": "CATS",
+        "t3_blocked": "cats",
+        "t1_comment": "dogs",
+        "t1_other": "birds",
+        "t1_unavailable": "birds",
+    }
     rows = []
     for item in ids:
         controls = "" if item == "t1_unavailable" else CONTROLS
+        subreddit = f' data-subreddit="{subreddits[item]}"' if item in subreddits else ""
+        parent = '<div class="parent"><a class="subreddit" href="/r/cats/">cats</a></div>' if item == "t3_old" else ""
         rows.append(
-            f'<div class="thing" data-fullname="{item}" data-author="test-account">'
-            f'<div class="entry">{controls}</div></div>'
+            f'<div class="thing" data-fullname="{item}" data-author="test-account"{subreddit}>'
+            f'{parent}<div class="entry">{controls}</div></div>'
         )
     return (
         '<!doctype html>' + HEADER + '<div id="siteTable">'
@@ -54,8 +63,9 @@ def listing(ids, next_page=""):
 
 
 def run(executable, preview):
-    remaining = {"t3_new", "t3_old", "t1_comment", "t1_unavailable"}
+    remaining = {"t3_new", "t3_old", "t1_comment", "t1_other", "t1_unlabeled", "t1_unavailable"}
     requests = []
+    listing_reads = []
     signed_in = False
     account_changed = False
 
@@ -68,6 +78,7 @@ def run(executable, preview):
         if path == "/user/me":
             route.fulfill(content_type="text/html", body=HEADER if signed_in else "<h1>Sign in</h1>")
         elif path == PROFILE + "/submitted":
+            listing_reads.append("posts")
             if parse_qs(url.query).get("after") == ["t3_new"]:
                 if "t3_new" not in remaining:
                     route.fulfill(status=400, body="Cursor was deleted")
@@ -83,7 +94,8 @@ def run(executable, preview):
                 body = body.replace("test-account", "another-account")
             route.fulfill(content_type="text/html", body=body)
         elif path == PROFILE + "/comments":
-            ids = [item for item in ("t1_comment", "t1_unavailable") if item in remaining]
+            listing_reads.append("comments")
+            ids = [item for item in ("t1_comment", "t1_other", "t1_unlabeled", "t1_unavailable") if item in remaining]
             route.fulfill(content_type="text/html", body=listing(ids))
         elif path.startswith("/fixture-delete/") and route.request.method == "POST":
             item = path.rsplit("/", 1)[1]
@@ -134,11 +146,43 @@ def run(executable, preview):
             page.set_viewport_size({"width": 1000, "height": 760})
             page.emulate_media(color_scheme="light")
 
-            page.get_by_role("button", name="Scan profile").click()
-            expect(page.get_by_role("button", name="Delete 3 items…")).to_be_visible(timeout=20000)
+            page.get_by_role("checkbox", name="Comments").uncheck()
+            page.get_by_role("button", name="Scan posts").click()
+            expect(page.get_by_role("button", name="Delete 2 items…")).to_be_visible(timeout=20000)
+            assert listing_reads == ["posts", "posts"], listing_reads
+
+            page.get_by_role("button", name="Change selection").click()
+            page.get_by_role("checkbox", name="Comments").check()
+            page.get_by_role("button", name="Scan comments").click()
+            expect(page.get_by_role("button", name="Delete 5 items…")).to_be_visible()
+            assert listing_reads == ["posts", "posts", "comments"], listing_reads
             expect(page.get_by_text("Old Reddit did not offer a Delete button for 1 item.")).to_be_visible()
+
+            page.get_by_role("button", name="Change selection").click()
+            expect(page.get_by_text("Using your completed scan.")).to_be_visible()
+            page.get_by_role("button", name="Review matches").click()
+            expect(page.get_by_role("button", name="Delete 5 items…")).to_be_visible()
+            assert listing_reads == ["posts", "posts", "comments"], listing_reads
+
+            page.get_by_role("button", name="Change selection").click()
+            subreddits = page.get_by_role("textbox", name="Subreddits")
+            subreddits.fill("r/")
+            page.get_by_role("button", name="Review matches").click()
+            assert subreddits.evaluate("(input) => input.validity.customError")
+            subreddits.fill("r/CATS")
+            page.get_by_role("button", name="Review matches").click()
+            expect(page.get_by_role("button", name="Delete 2 items…")).to_be_visible()
+            assert listing_reads == ["posts", "posts", "comments"], listing_reads
+
+            page.get_by_role("button", name="Change selection").click()
+            subreddits.fill("r/CATS, /r/dogs, cats")
+            page.get_by_role("button", name="Review matches").click()
+            expect(page.get_by_text("r/cats, r/dogs", exact=True)).to_be_visible()
+            expect(page.get_by_role("button", name="Delete 3 items…")).to_be_visible()
+            assert listing_reads == ["posts", "posts", "comments"], listing_reads
             assert requests == [], requests
             page.get_by_role("button", name="Delete 3 items…").click()
+            expect(page.get_by_role("dialog").get_by_text("in r/cats, r/dogs?")).to_be_visible()
             expect(page.get_by_role("button", name="Cancel")).to_be_focused()
             page.keyboard.press("Escape")
             expect(page.get_by_role("dialog")).to_have_count(0)
@@ -149,7 +193,7 @@ def run(executable, preview):
             expect(page.get_by_role("heading", name="Cleanup complete")).to_be_visible(timeout=30000)
             expect(page.get_by_text("Confirmed deletion of 2 posts and 1 comment.")).to_be_visible()
             assert requests == ["t1_comment", "t3_old", "t3_new"], requests
-            assert remaining == {"t1_unavailable"}, remaining
+            assert remaining == {"t1_other", "t1_unlabeled", "t1_unavailable"}, remaining
 
             remaining.add("t3_blocked")
             page.get_by_role("button", name="Scan again").click()
@@ -167,7 +211,7 @@ def run(executable, preview):
             assert requests.count("t3_blocked") == 1
             assert not errors, errors
             print("Passed: extension load, sign-in retry, responsive layout, scan, cancel,")
-            print("paginated deletion, rejected deletion, and account change.")
+            print("scan reuse, subreddit filtering, paginated deletion, rejected deletion, and account change.")
         finally:
             browser.close()
 

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Reddit Cleaner",
   "description": "Bulk delete your own Reddit posts and comments, free and open source.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "110",
   "permissions": ["scripting"],
   "host_permissions": ["https://old.reddit.com/*"],

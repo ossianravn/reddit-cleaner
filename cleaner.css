@@ -151,6 +151,26 @@ input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
+.filter-label {
+  display: block;
+  margin: 1rem 0 .4rem;
+  font-weight: 650;
+}
+
+.filter-input {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  padding: .55rem .85rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.filter-input::placeholder { color: var(--muted); }
+#review-subreddits, #confirm-detail { overflow-wrap: anywhere; }
+
 .actions {
   display: flex;
   flex-wrap: wrap;

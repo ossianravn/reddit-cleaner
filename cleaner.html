@@ -45,14 +45,21 @@
               <input type="checkbox" name="kind" value="comments" checked>
             </label>
           </fieldset>
+          <label class="filter-label" for="subreddits">Subreddits</label>
+          <input id="subreddits" class="filter-input" type="text" autocomplete="off" spellcheck="false"
+                 aria-describedby="filter-help" placeholder="r/books, r/gardening">
+          <p id="filter-help" class="message">Separate names with commas. Leave blank for all subreddits.</p>
+          <p id="scan-message" class="message" role="status" hidden></p>
           <div class="actions">
             <button type="submit" class="primary" id="scan-button">Scan profile</button>
+            <button type="button" class="secondary" id="rescan" hidden>Refresh scan</button>
             <button type="button" class="text-button" id="reconnect">Reconnect</button>
           </div>
         </form>
 
         <section id="review" class="panel" aria-labelledby="review-title" hidden>
           <h2 id="review-title" tabindex="-1">Review your cleanup</h2>
+          <p id="review-subreddits" class="message" hidden></p>
           <dl id="counts" class="counts"></dl>
           <p id="review-message" class="message" hidden></p>
           <div class="actions">

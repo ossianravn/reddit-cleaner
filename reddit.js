@@ -64,13 +64,13 @@ export class RedditTab {
     });
   }
 
-  async inspect(expected, account, kind, deleteId) {
+  async inspect(expected, account, kind, deletion) {
     let response;
     try {
       [response] = await chrome.scripting.executeScript({
         target: { tabId: this.id },
         func: readProfile,
-        args: [expected ?? null, account ?? null, kind ?? null, deleteId ?? null],
+        args: [expected ?? null, account ?? null, kind ?? null, deletion ?? null],
       });
     } catch {
       if (!expected) return { account: null };
@@ -94,7 +94,7 @@ export class RedditTab {
 }
 
 // Chrome serializes this function into the Old Reddit tab. Keep it self-contained.
-function readProfile(expected, account, kind, deleteId) {
+function readProfile(expected, account, kind, deletion) {
   function username(link) {
     if (!link) return null;
     const url = new URL(link.href);
@@ -138,6 +138,19 @@ function readProfile(expected, account, kind, deleteId) {
 
   const items = rows.filter((row) => fullname.test(row.dataset.fullname));
 
+  function subreddit(row) {
+    const name = row.dataset.subreddit;
+    if (/^[a-z0-9_]+$/i.test(name ?? "")) return name.toLowerCase();
+
+    const link = row.querySelector(":scope > .entry a.subreddit, :scope > .parent a.subreddit");
+    if (!link) return null;
+    const url = new URL(link.href);
+    if (!["https://old.reddit.com", "https://www.reddit.com", "https://reddit.com"].includes(url.origin)) {
+      return null;
+    }
+    return /^\/r\/([a-z0-9_]+)\/?$/i.exec(url.pathname)?.[1].toLowerCase() ?? null;
+  }
+
   function ownDeleteControls(row) {
     const author = row.dataset.author || username(row.querySelector(":scope > .entry .tagline .author"));
     if (author?.toLowerCase() !== account.toLowerCase()) return null;
@@ -148,10 +161,13 @@ function readProfile(expected, account, kind, deleteId) {
     return { form, toggle, yes };
   }
 
-  if (deleteId) {
-    const row = items.find((item) => item.dataset.fullname === deleteId);
+  if (deletion) {
+    const row = items.find((item) => item.dataset.fullname === deletion.id);
     const controls = row && ownDeleteControls(row);
     if (!controls) return { error: "An item changed or lost its Delete button. Scan again before continuing." };
+    if (deletion.subreddit && subreddit(row) !== deletion.subreddit) {
+      return { error: "Reddit could not verify an item's subreddit. Scan again before continuing." };
+    }
 
     controls.toggle.click();
     if (!controls.form.querySelector(".option.error.active")?.contains(controls.yes)) {
@@ -169,62 +185,60 @@ function readProfile(expected, account, kind, deleteId) {
   if (next) next.hash = "";
 
   return {
-    items: items.map((item) => ({ id: item.dataset.fullname, deletable: Boolean(ownDeleteControls(item)) })),
+    items: items.map((item) => ({
+      id: item.dataset.fullname,
+      subreddit: subreddit(item),
+      deletable: Boolean(ownDeleteControls(item)),
+    })),
     next: next?.href ?? null,
   };
 }
 
-export async function scanHistory(reddit, account, kinds, shouldStop, report) {
+export async function scanHistory(reddit, account, kind, shouldStop, report) {
+  const route = kind === "posts" ? "submitted" : "comments";
+  let url = `${origin}/user/${encodeURIComponent(account)}/${route}/`;
+  const seenPages = new Set();
+  const seenItems = new Set();
   const pages = [];
-  const counts = { posts: 0, comments: 0, unavailable: 0 };
 
-  for (const kind of kinds) {
-    const route = kind === "posts" ? "submitted" : "comments";
-    let url = `${origin}/user/${encodeURIComponent(account)}/${route}/`;
-    const seenPages = new Set();
-    const seenItems = new Set();
-
-    while (url && !shouldStop()) {
-      if (seenPages.has(url)) throw new Error("Reddit repeated a profile page. Scan again to retry.");
-      seenPages.add(url);
-      const listing = await reddit.listing(url, account, kind);
-      const ids = [];
-      for (const item of listing.items) {
-        if (seenItems.has(item.id)) continue;
-        seenItems.add(item.id);
-        if (item.deletable) ids.push(item.id);
-        else counts.unavailable++;
-      }
-      if (ids.length) pages.push({ url, kind, ids });
-      counts[kind] += ids.length;
-      report(counts);
-      url = listing.next;
-      if (url) await delay(requestSpacing);
+  while (url && !shouldStop()) {
+    if (seenPages.has(url)) throw new Error("Reddit repeated a profile page. Scan again to retry.");
+    seenPages.add(url);
+    const listing = await reddit.listing(url, account, kind);
+    const items = [];
+    for (const item of listing.items) {
+      if (seenItems.has(item.id)) continue;
+      seenItems.add(item.id);
+      items.push(item);
     }
+    if (items.length) pages.push({ url, kind, items });
+    report(items);
+    url = listing.next;
+    if (url && !shouldStop()) await delay(requestSpacing);
   }
-  return { pages, counts };
+  return pages;
 }
 
 export async function deleteHistory(reddit, account, plan, shouldStop, report) {
   // A listing cursor points to an item on an earlier page. Delete later pages first.
-  for (const { url, kind, ids } of plan.pages.toReversed()) {
+  for (const { url, kind, items } of plan.pages.toReversed()) {
     if (shouldStop()) return;
     let listing = await reddit.listing(url, account, kind);
 
-    for (let offset = 0; offset < ids.length && !shouldStop(); offset += 5) {
+    for (let offset = 0; offset < items.length && !shouldStop(); offset += 5) {
       const available = new Set(listing.items.filter((item) => item.deletable).map((item) => item.id));
       const attempted = [];
       let interrupted;
 
-      for (const id of ids.slice(offset, offset + 5)) {
+      for (const item of items.slice(offset, offset + 5)) {
         if (shouldStop()) break;
-        if (!available.has(id)) {
+        if (!available.has(item.id)) {
           report({ kind, changed: 1 });
           continue;
         }
         try {
-          await reddit.inspect(url, account, kind, id);
-          attempted.push(id);
+          await reddit.inspect(url, account, kind, item);
+          attempted.push(item.id);
           await delay(requestSpacing);
         } catch (error) {
           interrupted = error;
