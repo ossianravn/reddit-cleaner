@@ -57,6 +57,11 @@ body {
   margin-bottom: clamp(2rem, 6vh, 3.75rem);
 }
 
+@media (max-width: 28rem) {
+  .shell { padding-top: 2rem; }
+  .masthead { margin-bottom: 2rem; }
+}
+
 .brand {
   display: flex;
   align-items: center;

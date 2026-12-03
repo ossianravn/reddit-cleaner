@@ -1,4 +1,4 @@
-import { deleteHistory, RedditTab, scanHistory } from "./reddit.js";
+import { cleanHistory, RedditTab, scanHistory } from "./reddit.js";
 
 const byId = (id) => document.getElementById(id);
 const reddit = new RedditTab();
@@ -7,6 +7,8 @@ const subredditInput = byId("subreddits");
 const confirm = byId("confirm");
 const panels = ["connect", "choose", "review", "activity", "result"];
 const number = new Intl.NumberFormat();
+const list = new Intl.ListFormat();
+const kindNames = { posts: "post", comments: "comment", upvotes: "post upvote" };
 const scans = new Map();
 let account;
 let plan;
@@ -27,8 +29,22 @@ function itemCount(count, noun = "item") {
   return `${number.format(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function describeCounts(counts) {
-  return `${itemCount(counts.posts, "post")} and ${itemCount(counts.comments, "comment")}`;
+function describeCounts(counts, kinds = ["posts", "comments"]) {
+  return list.format(kinds.map((kind) => itemCount(counts[kind], kindNames[kind])));
+}
+
+function emptyCounts() {
+  return { posts: 0, comments: 0, upvotes: 0 };
+}
+
+function deletionCount(counts) {
+  return counts.posts + counts.comments;
+}
+
+function cleanupButton(counts) {
+  if (!counts.upvotes) return `Delete ${itemCount(deletionCount(counts))}`;
+  if (!deletionCount(counts)) return `Remove ${itemCount(counts.upvotes, "upvote")}`;
+  return "Delete items and remove upvotes";
 }
 
 function selectedKinds() {
@@ -68,21 +84,22 @@ function matchesSubreddit(item, subreddits) {
 }
 
 function buildPlan(kinds, subreddits) {
-  const counts = { posts: 0, comments: 0, unavailable: 0 };
+  const counts = emptyCounts();
+  const unavailable = emptyCounts();
   const pages = [];
   for (const kind of kinds) {
     for (const page of scans.get(kind) ?? []) {
       const items = [];
       for (const item of page.items) {
         if (!matchesSubreddit(item, subreddits)) continue;
-        if (item.deletable) items.push(item);
-        else counts.unavailable++;
+        if (item.actionable) items.push(item);
+        else unavailable[kind]++;
       }
       if (items.length) pages.push({ ...page, items });
       counts[kind] += items.length;
     }
   }
-  return { counts, pages, subreddits };
+  return { counts, unavailable, pages, subreddits };
 }
 
 async function connect() {
@@ -141,23 +158,30 @@ function result(title, summary, note = "") {
 }
 
 function review(kinds) {
-  const total = plan.counts.posts + plan.counts.comments;
+  const total = deletionCount(plan.counts) + plan.counts.upvotes;
   message("review-subreddits", subredditNames(plan.subreddits));
-  byId("review-title").textContent = total ? "Review your cleanup" : "No deletable items found";
+  byId("review-title").textContent = total ? "Review your cleanup" : "No items available for cleanup";
   byId("counts").replaceChildren(...kinds.map((kind) => {
     const row = document.createElement("div");
     const label = document.createElement("dt");
     const count = document.createElement("dd");
-    label.textContent = kind === "posts" ? "Posts" : "Comments";
+    const name = kindNames[kind];
+    label.textContent = name[0].toUpperCase() + name.slice(1) + "s";
     count.textContent = number.format(plan.counts[kind]);
     row.append(label, count);
     return row;
   }));
-  message("review-message", plan.counts.unavailable
-    ? `Old Reddit did not offer a Delete button for ${itemCount(plan.counts.unavailable)}.`
-    : "");
-  byId("review-delete").hidden = total === 0;
-  byId("review-delete").textContent = `Delete ${itemCount(total)}…`;
+  const notes = [];
+  const unavailableDeletes = deletionCount(plan.unavailable);
+  if (unavailableDeletes) {
+    notes.push(`Old Reddit did not offer a Delete button for ${itemCount(unavailableDeletes)}.`);
+  }
+  if (plan.unavailable.upvotes) {
+    notes.push(`Old Reddit did not offer a way to remove ${itemCount(plan.unavailable.upvotes, "upvote")}.`);
+  }
+  message("review-message", notes.join(" "));
+  byId("review-action").hidden = total === 0;
+  byId("review-action").textContent = `${cleanupButton(plan.counts)}…`;
   show("review", "review-title");
 }
 
@@ -173,12 +197,12 @@ async function scan(refresh = false) {
   const missing = kinds.filter((kind) => refresh || !scans.has(kind));
   if (missing.length) {
     const { counts } = buildPlan(kinds.filter((kind) => !missing.includes(kind)), subreddits);
-    activity("Scanning your profile", `Found ${describeCounts(counts)} so far.`);
+    activity("Scanning your profile", `Found ${describeCounts(counts, kinds)} so far.`);
     try {
       for (const kind of missing) {
         const pages = await scanHistory(reddit, account, kind, () => stopRequested, (items) => {
-          counts[kind] += items.filter((item) => item.deletable && matchesSubreddit(item, subreddits)).length;
-          byId("activity-summary").textContent = `Found ${describeCounts(counts)} so far.`;
+          counts[kind] += items.filter((item) => item.actionable && matchesSubreddit(item, subreddits)).length;
+          byId("activity-summary").textContent = `Found ${describeCounts(counts, kinds)} so far.`;
         });
         if (stopRequested) {
           result("Scan stopped", "You can change your selection or start a new scan.");
@@ -196,31 +220,35 @@ async function scan(refresh = false) {
   review(kinds);
 }
 
-async function runDeletion() {
-  const total = plan.counts.posts + plan.counts.comments;
-  const deleted = { posts: 0, comments: 0 };
+async function runCleanup() {
+  const { counts } = plan;
+  const total = deletionCount(counts) + counts.upvotes;
+  const confirmed = emptyCounts();
   let changed = 0;
-  activity("Deleting your history", `0 of ${itemCount(total)} confirmed deleted.`, total);
+  activity("Cleaning up your history", `0 of ${itemCount(total, "change")} confirmed.`, total);
 
   let failure;
   try {
     await navigator.locks.request("reddit-cleaner-delete", { ifAvailable: true }, async (lock) => {
-      if (!lock) throw new Error("Another Reddit Cleaner tab is already deleting items.");
+      if (!lock) throw new Error("Another Reddit Cleaner tab is already cleaning up items.");
       scans.clear();
-      await deleteHistory(reddit, account, plan, () => stopRequested, (change) => {
-        deleted[change.kind] += change.deleted ?? 0;
+      await cleanHistory(reddit, account, plan, () => stopRequested, (change) => {
+        confirmed[change.kind] += change.confirmed ?? 0;
         changed += change.changed ?? 0;
-        const done = deleted.posts + deleted.comments;
+        const done = deletionCount(confirmed) + confirmed.upvotes;
         byId("progress").value = done;
-        byId("activity-summary").textContent = `${number.format(done)} of ${itemCount(total)} confirmed deleted.`;
+        byId("activity-summary").textContent = `${number.format(done)} of ${itemCount(total, "change")} confirmed.`;
       });
     });
   } catch (error) {
     failure = error;
   }
 
-  const done = deleted.posts + deleted.comments;
-  const summary = `Confirmed deletion of ${describeCounts(deleted)}.`;
+  const done = deletionCount(confirmed) + confirmed.upvotes;
+  const summaries = [];
+  if (deletionCount(counts)) summaries.push(`Confirmed deletion of ${describeCounts(confirmed)}.`);
+  if (counts.upvotes) summaries.push(`Confirmed removal of ${itemCount(confirmed.upvotes, "post upvote")}.`);
+  const summary = summaries.join(" ");
   if (failure) {
     result("Cleanup stopped", summary, failure.message);
   } else if (stopRequested && done + changed < total) {
@@ -254,16 +282,27 @@ byId("stop").addEventListener("click", () => {
   byId("stop").disabled = true;
 });
 
-byId("review-delete").addEventListener("click", () => {
-  const total = plan.counts.posts + plan.counts.comments;
+byId("review-action").addEventListener("click", () => {
+  const { counts } = plan;
+  const deletes = deletionCount(counts);
+  const upvotes = itemCount(counts.upvotes, "post upvote");
+  let title = "Remove these post upvotes?";
+  let action = `Remove ${upvotes}`;
+  if (deletes) {
+    title = counts.upvotes ? "Delete items and remove upvotes?" : "Permanently delete these items?";
+    action = `Delete ${describeCounts(counts)}`;
+    if (counts.upvotes) action += ` and remove ${upvotes}`;
+  }
   const scope = plan.subreddits.size ? ` in ${subredditNames(plan.subreddits)}` : "";
-  byId("confirm-detail").textContent = `Delete ${describeCounts(plan.counts)} from u/${account}${scope}?`;
-  byId("confirm-delete").textContent = `Delete ${itemCount(total)}`;
+  byId("confirm-title").textContent = title;
+  byId("confirm-detail").textContent = `${action} from u/${account}${scope}?`;
+  byId("confirm-warning").hidden = !deletes;
+  byId("confirm-action").textContent = cleanupButton(counts);
   confirm.returnValue = "";
   confirm.showModal();
 });
 confirm.addEventListener("close", () => {
   const choice = confirm.returnValue;
   confirm.returnValue = "";
-  if (choice === "delete") runDeletion();
+  if (choice === "apply") runCleanup();
 });

@@ -21,7 +21,7 @@
 
       <main>
         <h1>Clear your Reddit history.</h1>
-        <p class="intro">Bulk delete your posts and comments for free.</p>
+        <p class="intro">Delete your posts and comments or remove your post upvotes.</p>
 
         <section id="connect" class="panel" aria-labelledby="connect-title">
           <h2 id="connect-title" tabindex="-1">Connect to Reddit</h2>
@@ -35,14 +35,18 @@
 
         <form id="choose" class="panel" hidden>
           <fieldset>
-            <legend>What do you want to delete?</legend>
+            <legend>What do you want to clean up?</legend>
             <label class="choice">
-              <span>Posts</span>
+              <span>Delete posts</span>
               <input type="checkbox" name="kind" value="posts" checked>
             </label>
             <label class="choice">
-              <span>Comments</span>
+              <span>Delete comments</span>
               <input type="checkbox" name="kind" value="comments" checked>
+            </label>
+            <label class="choice">
+              <span>Remove post upvotes</span>
+              <input type="checkbox" name="kind" value="upvotes">
             </label>
           </fieldset>
           <label class="filter-label" for="subreddits">Subreddits</label>
@@ -63,7 +67,7 @@
           <dl id="counts" class="counts"></dl>
           <p id="review-message" class="message" hidden></p>
           <div class="actions">
-            <button type="button" class="danger" id="review-delete">Delete items…</button>
+            <button type="button" class="danger" id="review-action">Confirm cleanup…</button>
             <button type="button" class="secondary" id="back">Change selection</button>
           </div>
         </section>
@@ -99,10 +103,10 @@
       <form method="dialog">
         <h2 id="confirm-title">Permanently delete these items?</h2>
         <p id="confirm-detail"></p>
-        <p class="message">Reddit cannot undo this.</p>
+        <p class="message" id="confirm-warning">Reddit cannot undo post or comment deletion.</p>
         <div class="actions">
           <button type="submit" class="secondary" value="cancel" autofocus>Cancel</button>
-          <button type="submit" class="danger" value="delete" id="confirm-delete">Delete items</button>
+          <button type="submit" class="danger" value="apply" id="confirm-action">Confirm cleanup</button>
         </div>
       </form>
     </dialog>

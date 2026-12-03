@@ -2,6 +2,7 @@ const origin = "https://old.reddit.com";
 const profilePath = "/user/me/";
 const loginUrl = "https://www.reddit.com/login/";
 const requestSpacing = 1250;
+const listingRoutes = { posts: "submitted", comments: "comments", upvotes: "upvoted" };
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -64,13 +65,13 @@ export class RedditTab {
     });
   }
 
-  async inspect(expected, account, kind, deletion) {
+  async inspect(expected, account, kind, action) {
     let response;
     try {
       [response] = await chrome.scripting.executeScript({
         target: { tabId: this.id },
         func: readProfile,
-        args: [expected ?? null, account ?? null, kind ?? null, deletion ?? null],
+        args: [expected ?? null, account ?? null, kind ?? null, action ?? null],
       });
     } catch {
       if (!expected) return { account: null };
@@ -82,7 +83,7 @@ export class RedditTab {
   }
 
   async listing(url, account, kind) {
-    // A real navigation runs Reddit's own page scripts and delete controls.
+    // A real navigation runs Reddit's scripts for the page controls.
     await this.navigate(() => chrome.tabs.update(this.id, { url }));
     return this.inspect(url, account, kind);
   }
@@ -94,7 +95,7 @@ export class RedditTab {
 }
 
 // Chrome serializes this function into the Old Reddit tab. Keep it self-contained.
-function readProfile(expected, account, kind, deletion) {
+function readProfile(expected, account, kind, action) {
   function username(link) {
     if (!link) return null;
     const url = new URL(link.href);
@@ -130,7 +131,7 @@ function readProfile(expected, account, kind, deletion) {
   const table = document.querySelector("#siteTable");
   if (!table) return { error: "Old Reddit did not show a profile listing. Try again in a moment." };
 
-  const fullname = kind === "posts" ? /^t3_[a-z0-9]+$/ : /^t1_[a-z0-9]+$/;
+  const fullname = kind === "comments" ? /^t1_[a-z0-9]+$/ : /^t3_[a-z0-9]+$/;
   const rows = [...table.querySelectorAll(":scope > .thing[data-fullname]")];
   if (!rows.length && !table.querySelector("#noresults")) {
     return { error: "Reddit returned a profile layout this version does not recognize." };
@@ -161,14 +162,26 @@ function readProfile(expected, account, kind, deletion) {
     return { form, toggle, yes };
   }
 
-  if (deletion) {
-    const row = items.find((item) => item.dataset.fullname === deletion.id);
-    const controls = row && ownDeleteControls(row);
-    if (!controls) return { error: "An item changed or lost its Delete button. Scan again before continuing." };
-    if (deletion.subreddit && subreddit(row) !== deletion.subreddit) {
+  function removableUpvote(row) {
+    return row.querySelector(":scope > .midcol .arrow.upmod[role='button']:not(.archived, .disabled, [aria-disabled='true'])");
+  }
+
+  if (action) {
+    const row = items.find((item) => item.dataset.fullname === action.id);
+    if (!row) return { error: "An item moved out of the listing. Scan again before continuing." };
+    if (action.subreddit && subreddit(row) !== action.subreddit) {
       return { error: "Reddit could not verify an item's subreddit. Scan again before continuing." };
     }
 
+    if (kind === "upvotes") {
+      const arrow = removableUpvote(row);
+      if (!arrow) return { error: "The active upvote is unavailable. Scan again before continuing." };
+      arrow.click();
+      return { requested: true };
+    }
+
+    const controls = ownDeleteControls(row);
+    if (!controls) return { error: "An item changed or lost its Delete button. Scan again before continuing." };
     controls.toggle.click();
     if (!controls.form.querySelector(".option.error.active")?.contains(controls.yes)) {
       return { error: "Reddit did not open its delete confirmation. The cleanup stopped." };
@@ -188,14 +201,14 @@ function readProfile(expected, account, kind, deletion) {
     items: items.map((item) => ({
       id: item.dataset.fullname,
       subreddit: subreddit(item),
-      deletable: Boolean(ownDeleteControls(item)),
+      actionable: Boolean(kind === "upvotes" ? removableUpvote(item) : ownDeleteControls(item)),
     })),
     next: next?.href ?? null,
   };
 }
 
 export async function scanHistory(reddit, account, kind, shouldStop, report) {
-  const route = kind === "posts" ? "submitted" : "comments";
+  const route = listingRoutes[kind];
   let url = `${origin}/user/${encodeURIComponent(account)}/${route}/`;
   const seenPages = new Set();
   const seenItems = new Set();
@@ -219,14 +232,14 @@ export async function scanHistory(reddit, account, kind, shouldStop, report) {
   return pages;
 }
 
-export async function deleteHistory(reddit, account, plan, shouldStop, report) {
-  // A listing cursor points to an item on an earlier page. Delete later pages first.
+export async function cleanHistory(reddit, account, plan, shouldStop, report) {
+  // A listing cursor points to an item on an earlier page. Clean later pages first.
   for (const { url, kind, items } of plan.pages.toReversed()) {
     if (shouldStop()) return;
     let listing = await reddit.listing(url, account, kind);
 
     for (let offset = 0; offset < items.length && !shouldStop(); offset += 5) {
-      const available = new Set(listing.items.filter((item) => item.deletable).map((item) => item.id));
+      const available = new Set(listing.items.filter((item) => item.actionable).map((item) => item.id));
       const attempted = [];
       let interrupted;
 
@@ -256,8 +269,11 @@ export async function deleteHistory(reddit, account, plan, shouldStop, report) {
         }
 
         const remaining = attempted.filter((id) => visible.has(id)).length;
-        report({ kind, deleted: attempted.length - remaining });
+        report({ kind, confirmed: attempted.length - remaining });
         if (remaining) {
+          if (kind === "upvotes") {
+            throw new Error("Reddit still shows upvotes after the removal request. Wait a moment, then scan again.");
+          }
           throw new Error("Reddit still shows items after the delete request. Wait a moment, then scan again.");
         }
       }

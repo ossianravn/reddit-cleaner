@@ -24,9 +24,15 @@ SCRIPT = """
 <script>
 document.addEventListener("click", async (event) => {
   const { target } = event;
-  if (!target.matches(".togglebutton, .yes")) return;
+  if (!target.matches(".togglebutton, .yes, .arrow")) return;
   event.preventDefault();
   const thing = target.closest(".thing");
+  if (target.matches(".arrow")) {
+    const active = target.classList.contains("upmod");
+    target.classList.replace("upmod", "up");
+    await fetch("/fixture-vote/" + thing.dataset.fullname + "?active=" + active, { method: "POST" });
+    return;
+  }
   if (target.matches(".togglebutton")) {
     thing.querySelector(".main").classList.remove("active");
     thing.querySelector(".error").classList.add("active");
@@ -39,22 +45,30 @@ document.addEventListener("click", async (event) => {
 """
 
 
-def listing(ids, next_page=""):
+def listing(ids, next_page="", votes=None):
     subreddits = {
         "t3_new": "CATS",
         "t3_blocked": "cats",
         "t1_comment": "dogs",
         "t1_other": "birds",
         "t1_unavailable": "birds",
+        "t3_voteother": "birds",
     }
     rows = []
     for item in ids:
         controls = "" if item == "t1_unavailable" else CONTROLS
+        author = "test-account"
+        midcol = ""
+        if votes is not None:
+            subreddits.setdefault(item, "cats")
+            controls = ""
+            author = "another-user"
+            midcol = f'<div class="midcol"><div class="arrow {votes[item]}" role="button"></div></div>'
         subreddit = f' data-subreddit="{subreddits[item]}"' if item in subreddits else ""
         parent = '<div class="parent"><a class="subreddit" href="/r/cats/">cats</a></div>' if item == "t3_old" else ""
         rows.append(
-            f'<div class="thing" data-fullname="{item}" data-author="test-account"{subreddit}>'
-            f'{parent}<div class="entry">{controls}</div></div>'
+            f'<div class="thing" data-fullname="{item}" data-author="{author}"{subreddit}>'
+            f'{parent}{midcol}<div class="entry">{controls}</div></div>'
         )
     return (
         '<!doctype html>' + HEADER + '<div id="siteTable">'
@@ -65,6 +79,15 @@ def listing(ids, next_page=""):
 def run(executable, preview):
     remaining = {"t3_new", "t3_old", "t1_comment", "t1_other", "t1_unlabeled", "t1_unavailable"}
     requests = []
+    vote_requests = []
+    votes = {
+        "t3_votenew": "upmod",
+        "t3_voteold": "upmod",
+        "t3_voteother": "upmod",
+        "t3_votearchived": "upmod archived",
+        "t3_voteneutral": "up",
+        "t3_votedown": "downmod",
+    }
     listing_reads = []
     signed_in = False
     account_changed = False
@@ -97,6 +120,28 @@ def run(executable, preview):
             listing_reads.append("comments")
             ids = [item for item in ("t1_comment", "t1_other", "t1_unlabeled", "t1_unavailable") if item in remaining]
             route.fulfill(content_type="text/html", body=listing(ids))
+        elif path == PROFILE + "/upvoted":
+            listing_reads.append("upvotes")
+            if parse_qs(url.query).get("after") == ["t3_votenew"]:
+                if "t3_votenew" not in votes:
+                    route.fulfill(status=400, body="Cursor was removed")
+                    return
+                body = listing(["t3_voteold"] if "t3_voteold" in votes else [], votes=votes)
+            else:
+                ids = [item for item in votes if item != "t3_voteold"]
+                next_page = ""
+                if "t3_voteold" in votes:
+                    next_page = '<span class="nextprev"><a rel="nofollow next" href="?after=t3_votenew">next</a></span>'
+                body = listing(ids, next_page, votes=votes)
+            route.fulfill(content_type="text/html", body=body)
+        elif path.startswith("/fixture-vote/") and route.request.method == "POST":
+            item = path.rsplit("/", 1)[1]
+            vote_requests.append((item, url.query))
+            if item == "t3_voteblocked":
+                route.fulfill(status=429, body="Slow down")
+            else:
+                votes.pop(item)
+                route.fulfill(status=200, body="{}")
         elif path.startswith("/fixture-delete/") and route.request.method == "POST":
             item = path.rsplit("/", 1)[1]
             requests.append(item)
@@ -132,7 +177,8 @@ def run(executable, preview):
             signed_in = True
             page.get_by_role("button", name="Check sign-in").click()
             expect(page.get_by_text("u/test-account", exact=True)).to_be_visible()
-            expect(page.get_by_text("Posts", exact=True)).to_have_css("font-size", "16px")
+            expect(page.get_by_text("Delete posts", exact=True)).to_have_css("font-size", "16px")
+            expect(page.get_by_role("checkbox", name="Remove post upvotes")).not_to_be_checked()
             if preview:
                 page.screenshot(path=preview)
 
@@ -209,9 +255,44 @@ def run(executable, preview):
             page.get_by_role("dialog").get_by_role("button", name="Delete 1 item").click()
             expect(page.get_by_text("Reddit could not verify the same signed-in account.")).to_be_visible()
             assert requests.count("t3_blocked") == 1
+
+            account_changed = False
+            page.get_by_role("button", name="Change selection").click()
+            page.get_by_role("checkbox", name="Delete comments").uncheck()
+            page.get_by_role("checkbox", name="Remove post upvotes").check()
+            subreddits.fill("r/cats")
+            page.get_by_role("button", name="Scan profile").click()
+            page.get_by_role("button", name="Delete items and remove upvotes…").click()
+            expect(page.get_by_role("dialog").get_by_text("and remove 2 post upvotes")).to_be_visible()
+            page.get_by_role("button", name="Cancel").click()
+            assert vote_requests == []
+
+            reads_before_review = listing_reads.copy()
+            page.get_by_role("button", name="Change selection").click()
+            page.get_by_role("checkbox", name="Delete posts").uncheck()
+            page.get_by_role("button", name="Review matches").click()
+            expect(page.get_by_text("Old Reddit did not offer a way to remove 3 upvotes.")).to_be_visible()
+            assert listing_reads == reads_before_review
+            page.get_by_role("button", name="Remove 2 upvotes…").click()
+            expect(page.get_by_role("dialog").get_by_text("Remove 2 post upvotes from u/test-account in r/cats?")).to_be_visible()
+            page.get_by_role("dialog").get_by_role("button", name="Remove 2 upvotes").click()
+            expect(page.get_by_text("Confirmed removal of 2 post upvotes.")).to_be_visible(timeout=20000)
+            assert vote_requests == [("t3_voteold", "active=true"), ("t3_votenew", "active=true")], vote_requests
+            assert set(votes) == {"t3_voteother", "t3_votearchived", "t3_voteneutral", "t3_votedown"}
+            assert requests == ["t1_comment", "t3_old", "t3_new", "t3_blocked"], requests
+
+            votes["t3_voteblocked"] = "upmod"
+            page.get_by_role("button", name="Scan again").click()
+            page.get_by_role("button", name="Remove 1 upvote…").click()
+            page.get_by_role("dialog").get_by_role("button", name="Remove 1 upvote").click()
+            expect(page.get_by_role("heading", name="Cleanup stopped")).to_be_visible(timeout=20000)
+            expect(page.get_by_text("Confirmed removal of 0 post upvotes.")).to_be_visible()
+            assert vote_requests.count(("t3_voteblocked", "active=true")) == 1
+            assert "t3_voteblocked" in votes
             assert not errors, errors
             print("Passed: extension load, sign-in retry, responsive layout, scan, cancel,")
             print("scan reuse, subreddit filtering, paginated deletion, rejected deletion, and account change.")
+            print("Passed: upvote confirmation, pagination, filtering, and rejected removal.")
         finally:
             browser.close()
 
