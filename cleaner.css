@@ -1,6 +1,35 @@
+@font-face {
+  font-family: "Clear Coast";
+  src: url("fonts/ClearCoast-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Clear Coast";
+  src: url("fonts/ClearCoast-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Clear Coast";
+  src: url("fonts/ClearCoast-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Clear Coast";
+  src: url("fonts/ClearCoast-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
-  font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+  --ui-font: "Clear Coast", "Segoe UI", system-ui, sans-serif;
+  font: 16px/1.5 var(--ui-font);
   --page: #eff3fb;
   --surface: #fff;
   --inset: #f5f7fc;
@@ -66,7 +95,7 @@ body {
   display: flex;
   align-items: center;
   gap: .6rem;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -88,7 +117,7 @@ h1, h2, p { margin: 0; }
 
 h1 {
   max-width: 15ch;
-  font: 750 clamp(2rem, 7vw, 3.5rem)/1.07 "Segoe UI", system-ui, sans-serif;
+  font: 800 clamp(2rem, 7vw, 3.5rem)/1.07 var(--ui-font);
   letter-spacing: -.055em;
   text-wrap: balance;
 }
@@ -156,7 +185,7 @@ button {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -246,7 +275,7 @@ main > h1 { margin-bottom: 1.25rem; }
   display: grid;
   gap: .35rem;
   font-size: .9rem;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .selection {
@@ -287,7 +316,7 @@ main > h1 { margin-bottom: 1.25rem; }
 
 .item-title {
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .item-title:is(a):hover { text-decoration-thickness: 2px; }

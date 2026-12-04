@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Reddit Cleaner",
   "description": "Bulk delete your own Reddit posts and comments or remove post upvotes. Free and open source.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "minimum_chrome_version": "110",
   "permissions": ["scripting", "webRequest"],
   "host_permissions": ["https://old.reddit.com/*"],

@@ -46,4 +46,4 @@ python tests/smoke.py
 
 ## License
 
-[MIT](LICENSE)
+The extension code is licensed under [MIT](LICENSE). The bundled typeface is [Clear Coast](https://github.com/ossianravn/clear-coast).

@@ -158,6 +158,16 @@ def run(executable, preview):
             ordinary_errors = []
             page.on("pageerror", lambda error: ordinary_errors.append(str(error)))
             page.goto(f"chrome-extension://{extension_id}/cleaner.html")
+            expect(page.get_by_role("heading", name="Your Reddit history")).to_have_css(
+                "font-family", re.compile(r'^"Clear Coast",')
+            )
+            assert page.evaluate("""async () => {
+                for (const weight of [400, 600, 700, 800]) {
+                    const faces = await document.fonts.load(`${weight} 16px "Clear Coast"`);
+                    if (faces.length !== 1 || faces[0].status !== "loaded") return false;
+                }
+                return true;
+            }""")
             page.get_by_role("button", name="Connect to Reddit", exact=True).click()
             expect(page.get_by_role("button", name="Open Reddit sign-in")).to_be_visible()
             signed_in = True
@@ -196,7 +206,11 @@ def run(executable, preview):
             page.get_by_label("Activity type").select_option("posts")
             before_latest = len(reads)
             page.get_by_role("button", name="Sync latest").click()
-            expect(page.get_by_text("Newest post", exact=True)).to_be_visible(timeout=15000)
+            try:
+                expect(page.get_by_text("Newest post", exact=True)).to_be_visible(timeout=15000)
+            except AssertionError as error:
+                notice = page.locator("#notice").text_content()
+                raise AssertionError(f"Latest sync notice: {notice!r}. Requests: {reads[before_latest:]!r}.") from error
             assert reads[before_latest:] == [("posts", "head"), ("posts", "t3_delete")], reads
 
             page.get_by_label("Search saved history").fill("Cedar tree")
