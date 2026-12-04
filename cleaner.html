@@ -16,97 +16,115 @@
           <img src="icons/48.png" width="32" height="32" alt="">
           Reddit Cleaner
         </div>
-        <p id="account" class="account" hidden></p>
+        <button id="account" class="account" type="button" aria-label="Connect a different Reddit account" hidden></button>
       </header>
 
       <main>
-        <h1>Clear your Reddit history.</h1>
-        <p class="intro">Delete your posts and comments or remove your post upvotes.</p>
-
+        <h1>Your Reddit history</h1>
+        <p id="notice" class="notice" role="status" hidden></p>
         <section id="connect" class="panel" aria-labelledby="connect-title">
-          <h2 id="connect-title" tabindex="-1">Connect to Reddit</h2>
-          <p>Use the account you’re signed in to on Reddit.</p>
-          <p id="connect-message" class="message" role="status" hidden></p>
+          <h2 id="connect-title">Connect to Reddit</h2>
+          <p>Use your signed-in account to build a searchable history in this browser.</p>
           <div class="actions">
             <button type="button" class="primary" id="connect-button">Connect to Reddit</button>
             <button type="button" class="secondary" id="sign-in" hidden>Open Reddit sign-in</button>
           </div>
         </section>
 
-        <form id="choose" class="panel" hidden>
-          <fieldset>
-            <legend>What do you want to clean up?</legend>
-            <label class="choice">
-              <span>Delete posts</span>
-              <input type="checkbox" name="kind" value="posts" checked>
-            </label>
-            <label class="choice">
-              <span>Delete comments</span>
-              <input type="checkbox" name="kind" value="comments" checked>
-            </label>
-            <label class="choice">
-              <span>Remove post upvotes</span>
-              <input type="checkbox" name="kind" value="upvotes">
-            </label>
-          </fieldset>
-          <label class="filter-label" for="subreddits">Subreddits</label>
-          <input id="subreddits" class="filter-input" type="text" autocomplete="off" spellcheck="false"
-                 aria-describedby="filter-help" placeholder="r/books, r/gardening">
-          <p id="filter-help" class="message">Separate names with commas. Leave blank for all subreddits.</p>
-          <p id="scan-message" class="message" role="status" hidden></p>
-          <div class="actions">
-            <button type="submit" class="primary" id="scan-button">Scan profile</button>
-            <button type="button" class="secondary" id="rescan" hidden>Refresh scan</button>
-            <button type="button" class="text-button" id="reconnect">Reconnect</button>
+        <section id="history" aria-label="Saved history" hidden>
+          <div class="library-toolbar">
+            <button type="button" class="primary" id="sync">Sync history</button>
+            <button type="button" class="secondary" id="settings-button">Settings</button>
+            <button type="button" class="secondary" id="stop" hidden>Stop</button>
           </div>
-        </form>
+          <div class="panel library-panel">
+            <form id="filters" class="filters">
+              <label class="search">Search saved history
+                <input id="query" type="search" placeholder="Title, text, or subreddit">
+              </label>
+              <label><span id="kind-label">Activity type</span>
+                <select id="kind" aria-labelledby="kind-label">
+                  <option value="all">All activity</option>
+                  <option value="posts">Posts</option>
+                  <option value="comments">Comments</option>
+                  <option value="upvotes">Post upvotes</option>
+                </select>
+              </label>
+              <label>Subreddits
+                <input id="subreddits" type="text" autocomplete="off" spellcheck="false" placeholder="r/books, r/gardening">
+              </label>
+              <label><span id="status-label">Status</span>
+                <select id="status" aria-labelledby="status-label">
+                  <option value="all">All statuses</option>
+                  <option value="available">Available</option>
+                  <option value="protected">Protected</option>
+                  <option value="removed">Removed</option>
+                  <option value="pending">Needs check</option>
+                  <option value="unavailable">Unavailable</option>
+                </select>
+              </label>
+            </form>
 
-        <section id="review" class="panel" aria-labelledby="review-title" hidden>
-          <h2 id="review-title" tabindex="-1">Review your cleanup</h2>
-          <p id="review-subreddits" class="message" hidden></p>
-          <dl id="counts" class="counts"></dl>
-          <p id="review-message" class="message" hidden></p>
-          <div class="actions">
-            <button type="button" class="danger" id="review-action">Confirm cleanup…</button>
-            <button type="button" class="secondary" id="back">Change selection</button>
-          </div>
-        </section>
+            <div class="selection">
+              <p id="matches" aria-live="polite"></p>
+              <div class="actions">
+                <button type="button" class="secondary" id="select-matches">Select matches</button>
+                <button type="button" class="text-button" id="clear-selection">Clear selection</button>
+                <button type="button" class="danger" id="review">Review cleanup</button>
+              </div>
+            </div>
 
-        <section id="activity" class="panel" aria-labelledby="activity-title" hidden>
-          <h2 id="activity-title" tabindex="-1"></h2>
-          <p id="activity-summary" role="status"></p>
-          <progress id="progress" aria-labelledby="activity-title"></progress>
-          <p class="message">Keep this tab and the Old Reddit tab open.</p>
-          <div class="actions">
-            <button type="button" class="secondary" id="stop">Stop</button>
-          </div>
-        </section>
-
-        <section id="result" class="panel" aria-labelledby="result-title" hidden>
-          <h2 id="result-title" tabindex="-1"></h2>
-          <p id="result-summary"></p>
-          <p id="result-message" class="message" hidden></p>
-          <div class="actions">
-            <button type="button" class="primary" id="again">Scan again</button>
-            <button type="button" class="text-button" id="result-back">Change selection</button>
+            <ul id="items" class="items" aria-label="History items"></ul>
+            <p id="empty" class="empty" hidden></p>
+            <nav id="pagination" class="pagination" aria-label="History results" hidden>
+              <button type="button" id="previous" class="secondary">Previous</button>
+              <span id="page"></span>
+              <button type="button" id="next" class="secondary">Next</button>
+            </nav>
           </div>
         </section>
       </main>
 
       <footer>
-        <span>Runs in your browser</span>
+        <span>Saved in this browser</span>
         <a href="https://github.com/ossianravn/reddit-cleaner" target="_blank" rel="noopener noreferrer">Source code <span aria-hidden="true">↗</span></a>
       </footer>
     </div>
 
+    <dialog id="settings" aria-labelledby="settings-title">
+      <form id="preferences">
+        <h2 id="settings-title">Settings</h2>
+        <label class="setting">Seconds between cleanup actions
+          <input id="delay" type="number" min="1" max="120" step="1" required>
+        </label>
+        <label class="setting">Seconds between sync pages
+          <input id="sync-delay" type="number" min="1" max="120" step="1" required>
+        </label>
+        <p class="message">Reddit can still pause requests at either pace.</p>
+        <div class="actions">
+          <button type="submit" class="primary">Save settings</button>
+          <button type="button" id="close-settings" class="secondary">Cancel</button>
+        </div>
+      </form>
+      <div class="settings-library">
+        <h3>Local history</h3>
+        <p class="message">A full scan starts at the newest page for the selected activity types and keeps your saved history and protections.</p>
+        <div class="actions">
+          <button type="button" id="restart" class="secondary">Start over</button>
+          <button type="button" id="forget" class="text-button">Clear local history…</button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
       <form method="dialog">
-        <h2 id="confirm-title">Permanently delete these items?</h2>
+        <h2 id="confirm-title">Confirm cleanup</h2>
         <p id="confirm-detail"></p>
-        <p class="message" id="confirm-warning">Reddit cannot undo post or comment deletion.</p>
+        <p id="confirm-scope" class="message" hidden></p>
+        <p id="confirm-warning" class="message">Reddit cannot undo post or comment deletion.</p>
         <div class="actions">
           <button type="submit" class="secondary" value="cancel" autofocus>Cancel</button>
-          <button type="submit" class="danger" value="apply" id="confirm-action">Confirm cleanup</button>
+          <button type="submit" class="danger" value="apply" id="confirm-action">Clean up selected</button>
         </div>
       </form>
     </dialog>
